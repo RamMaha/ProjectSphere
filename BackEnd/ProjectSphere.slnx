@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ProjectSphere.Api/ProjectSphere.Api.csproj" />
+    <Project Path="src/ProjectSphere.Application/ProjectSphere.Application.csproj" />
+    <Project Path="src/ProjectSphere.Contracts/ProjectSphere.Contracts.csproj" />
+    <Project Path="src/ProjectSphere.Domain/ProjectSphere.Domain.csproj" />
+    <Project Path="src/ProjectSphere.Infrastructure/ProjectSphere.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ProjectSphere.Application.Tests/ProjectSphere.Application.Tests.csproj" />
+    <Project Path="tests/ProjectSphere.Integration.Tests/ProjectSphere.Integration.Tests.csproj" />
+  </Folder>
+</Solution>
