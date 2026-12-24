@@ -34,7 +34,10 @@ jobs:
         run: dotnet build --no-restore --configuration Release
 
       - name: Run test suite (no restore)
+        env:
+          ConnectionStrings__PlatformCatalog: "Server=(localdb)\\mssqllocaldb;Database=ProjectSphere_CI;Trusted_Connection=True;"
         run: dotnet test --no-restore --configuration Release --verbosity normal --logger "trx;LogFileName=test-results.trx"
+
 
       - name: Upload test results
         if: always()
