@@ -35,6 +35,7 @@ internal sealed class ProjectSphereTestFactory : WebApplicationFactory<Program>
     public Guid SeededProjectId { get; } = Guid.NewGuid();
     public Guid SeededTaskId { get; } = Guid.NewGuid();
     public Guid SeededTaskStatusId { get; } = Guid.NewGuid();
+    public Guid SeededExpenseCategoryId { get; } = Guid.NewGuid();
     public string SeededProjectRowVersionBase64 { get; } = Convert.ToBase64String(BitConverter.GetBytes(1L));
     public RecordingTenantDbContextFactory TenantDbFactory { get; } = new();
 
@@ -117,6 +118,16 @@ internal sealed class ProjectSphereTestFactory : WebApplicationFactory<Program>
                 {
                     Id = SeededTaskStatusId,
                     Name = "Todo"
+                });
+            }
+
+            if (!db.ExpenseCategories.Any(c => c.Id == SeededExpenseCategoryId))
+            {
+                db.ExpenseCategories.Add(new ExpenseCategory
+                {
+                    Id = SeededExpenseCategoryId,
+                    Name = "General",
+                    Active = true
                 });
             }
 
@@ -338,4 +349,3 @@ internal sealed class ProjectSphereTestFactory : WebApplicationFactory<Program>
         }
     }
 }
-

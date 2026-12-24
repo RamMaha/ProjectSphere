@@ -217,6 +217,7 @@ MapTaskEndpoints(apiV1);
 MapTimeEndpoints(apiV1);
 MapTenantAndIamEndpoints(apiV1);
 MapPlatformEndpoints(apiV1);
+MapFinanceEndpoints(apiV1);
 
 app.Run();
 
@@ -603,6 +604,62 @@ static void MapPlatformEndpoints(RouteGroupBuilder apiV1)
         var res = await command.ExecuteAsync(id, actor.UserId, request, httpContext.TraceIdentifier, cancellationToken);
         return res.Success
             ? WriteJsonBytes(res.Data)
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
+    });
+}
+
+static void MapFinanceEndpoints(RouteGroupBuilder apiV1)
+{
+    var finance = apiV1.MapGroup(string.Empty)
+        .WithTags("Finance");
+
+    finance.MapPut("/projects/{projectId:guid}/budget", async (
+        Guid projectId,
+        SetProjectBudgetRequest request,
+        HttpContext httpContext,
+        SetProjectBudgetCommand command,
+        CancellationToken cancellationToken) =>
+    {
+        var res = await command.ExecuteAsync(projectId, request, httpContext.TraceIdentifier, cancellationToken);
+        return res.Success
+            ? WriteJsonBytes(res.Data, statusCode: res.StatusCode)
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
+    });
+
+    finance.MapPost("/expenses", async (
+        CreateExpenseRequest request,
+        HttpContext httpContext,
+        CreateExpenseCommand command,
+        CancellationToken cancellationToken) =>
+    {
+        var res = await command.ExecuteAsync(request, httpContext.TraceIdentifier, cancellationToken);
+        return res.Success
+            ? WriteCreatedJsonBytes(res.Data, httpContext, $"/api/v1/expenses/{res.Data!.Id}")
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
+    });
+
+    finance.MapPost("/expenses/{id:guid}/review", async (
+        Guid id,
+        ReviewExpenseRequest request,
+        HttpContext httpContext,
+        ReviewExpenseCommand command,
+        CancellationToken cancellationToken) =>
+    {
+        var res = await command.ExecuteAsync(id, request, httpContext.TraceIdentifier, cancellationToken);
+        return res.Success
+            ? WriteJsonBytes(res.Data, statusCode: res.StatusCode)
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
+    });
+
+    finance.MapGet("/reports/budget", async (
+        Guid? projectId,
+        HttpContext httpContext,
+        GetBudgetReportQuery query,
+        CancellationToken cancellationToken) =>
+    {
+        var res = await query.ExecuteAsync(projectId, cancellationToken);
+        return res.Success
+            ? WriteJsonBytes(res.Data, statusCode: res.StatusCode)
             : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
     });
 }
