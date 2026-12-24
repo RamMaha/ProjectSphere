@@ -1,6 +1,8 @@
+
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
@@ -17,14 +19,12 @@ public sealed class TimesheetsApiTests
         return client;
     }
 
-    private static async Task AssertExpectedStatusAsync(
-        HttpResponseMessage response,
-        params HttpStatusCode[] allowed)
+    private static async Task AssertStatusAsync(HttpResponseMessage response, HttpStatusCode expected)
     {
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(
-            allowed.Contains(response.StatusCode),
-            $"Expected [{string.Join(", ", allowed)}], got {(int)response.StatusCode} ({response.StatusCode}). Body: {body}");
+            response.StatusCode == expected,
+            $"Expected {(int)expected} ({expected}), got {(int)response.StatusCode} ({response.StatusCode}). Body: {body}");
     }
 
     [Fact]
@@ -40,20 +40,25 @@ public sealed class TimesheetsApiTests
             hours = 4.0,
             notes = "Integration test work"
         });
-        await AssertExpectedStatusAsync(entryRes, HttpStatusCode.Created, HttpStatusCode.OK);
+        await AssertStatusAsync(entryRes, HttpStatusCode.Created);
 
         var listRes = await client.GetAsync("/api/v1/timesheets");
-        await AssertExpectedStatusAsync(listRes, HttpStatusCode.OK);
+        await AssertStatusAsync(listRes, HttpStatusCode.OK);
+        var listBody = await listRes.Content.ReadAsStringAsync();
+        using var listDoc = JsonDocument.Parse(listBody);
+        Assert.Equal(JsonValueKind.Array, listDoc.RootElement.ValueKind);
+        Assert.NotEmpty(listDoc.RootElement.EnumerateArray());
 
         var missingTimesheetId = Guid.NewGuid();
         var submitRes = await client.PostAsync($"/api/v1/timesheets/{missingTimesheetId}/submit", content: null);
-        await AssertExpectedStatusAsync(submitRes, HttpStatusCode.NotFound);
+        await AssertStatusAsync(submitRes, HttpStatusCode.NotFound);
 
         var reviewRes = await client.PostAsJsonAsync($"/api/v1/timesheets/{missingTimesheetId}/review", new
         {
             decision = "Approved",
             comment = "Looks good"
         });
-        await AssertExpectedStatusAsync(reviewRes, HttpStatusCode.NotFound);
+        await AssertStatusAsync(reviewRes, HttpStatusCode.NotFound);
     }
 }
+

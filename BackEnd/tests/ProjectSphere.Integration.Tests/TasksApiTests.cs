@@ -18,56 +18,37 @@ public sealed class TasksApiTests
         return client;
     }
 
-    private static async Task AssertExpectedStatusAsync(
-        HttpResponseMessage response,
-        params HttpStatusCode[] allowed)
+    private static async Task AssertStatusAsync(HttpResponseMessage response, HttpStatusCode expected)
     {
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(
-            allowed.Contains(response.StatusCode),
-            $"Expected [{string.Join(", ", allowed)}], got {(int)response.StatusCode} ({response.StatusCode}). Body: {body}");
+            response.StatusCode == expected,
+            $"Expected {(int)expected} ({expected}), got {(int)response.StatusCode} ({response.StatusCode}). Body: {body}");
     }
 
-    private static Guid? TryExtractId(JsonElement root)
-    {
-        foreach (var name in new[] { "id", "Id", "taskId", "TaskId" })
-        {
-            if (root.TryGetProperty(name, out var prop) && prop.TryGetGuid(out var id))
-                return id;
-        }
+    private static JsonElement UnwrapData(JsonElement root) =>
+        root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object ? data : root;
 
-        if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
-            return TryExtractId(data);
-
-        return null;
-    }
-
-    private static Guid? TryExtractGuid(JsonElement root, params string[] names)
+    private static Guid TryGetGuid(JsonElement obj, params string[] names)
     {
         foreach (var name in names)
         {
-            if (root.TryGetProperty(name, out var prop) && prop.TryGetGuid(out var id))
+            if (obj.TryGetProperty(name, out var prop) && prop.TryGetGuid(out var id))
                 return id;
         }
 
-        if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
-            return TryExtractGuid(data, names);
-
-        return null;
+        throw new Xunit.Sdk.XunitException($"Missing GUID property [{string.Join(", ", names)}] in: {obj}");
     }
 
-    private static string? TryExtractString(JsonElement root, params string[] names)
+    private static string TryGetString(JsonElement obj, params string[] names)
     {
         foreach (var name in names)
         {
-            if (root.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String)
-                return prop.GetString();
+            if (obj.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String)
+                return prop.GetString()!;
         }
 
-        if (root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
-            return TryExtractString(data, names);
-
-        return null;
+        throw new Xunit.Sdk.XunitException($"Missing string property [{string.Join(", ", names)}] in: {obj}");
     }
 
     [Fact]
@@ -80,7 +61,7 @@ public sealed class TasksApiTests
 
         var res = await client.GetAsync($"/api/v1/projects/{factory.SeededProjectId}/tasks");
 
-        await AssertExpectedStatusAsync(res, HttpStatusCode.BadRequest);
+        await AssertStatusAsync(res, HttpStatusCode.BadRequest);
     }
 
     [Fact]
@@ -96,17 +77,18 @@ public sealed class TasksApiTests
             description = "Add API tests",
             priority = 1
         });
-        await AssertExpectedStatusAsync(createRes, HttpStatusCode.Created, HttpStatusCode.OK);
+        await AssertStatusAsync(createRes, HttpStatusCode.Created);
 
-        var createdJson = await createRes.Content.ReadFromJsonAsync<JsonElement>();
-        var createdTaskId = TryExtractId(createdJson) ?? factory.SeededTaskId;
-        var statusId = TryExtractGuid(createdJson, "statusId", "StatusId")
-            ?? factory.SeededTaskStatusId;
-        var rowVersionBase64 = TryExtractString(createdJson, "rowVersionBase64", "RowVersionBase64")
-            ?? factory.SeededProjectRowVersionBase64;
+        var created = UnwrapData(await createRes.Content.ReadFromJsonAsync<JsonElement>());
+        var createdTaskId = TryGetGuid(created, "id", "Id", "taskId", "TaskId");
+        var statusId = TryGetGuid(created, "statusId", "StatusId");
+        var rowVersionBase64 = TryGetString(created, "rowVersionBase64", "RowVersionBase64");
+        Assert.Equal("Wire CI checks", TryGetString(created, "title", "Title"));
 
         var listRes = await client.GetAsync($"/api/v1/projects/{factory.SeededProjectId}/tasks");
-        await AssertExpectedStatusAsync(listRes, HttpStatusCode.OK);
+        await AssertStatusAsync(listRes, HttpStatusCode.OK);
+        var listBody = await listRes.Content.ReadAsStringAsync();
+        Assert.Contains(createdTaskId.ToString(), listBody, StringComparison.OrdinalIgnoreCase);
 
         var patchRes = await client.PatchAsJsonAsync($"/api/v1/tasks/{createdTaskId}", new
         {
@@ -116,16 +98,24 @@ public sealed class TasksApiTests
             priority = 1,
             rowVersionBase64
         });
-        await AssertExpectedStatusAsync(patchRes, HttpStatusCode.OK);
+        await AssertStatusAsync(patchRes, HttpStatusCode.OK);
+        var patched = UnwrapData(await patchRes.Content.ReadFromJsonAsync<JsonElement>());
+        Assert.Equal("Updated task", TryGetString(patched, "title", "Title"));
 
         var depRes = await client.PostAsJsonAsync("/api/v1/tasks/dependencies", new
         {
             taskId = createdTaskId,
             dependsOnTaskId = createdTaskId
         });
-        await AssertExpectedStatusAsync(depRes, HttpStatusCode.BadRequest, HttpStatusCode.Conflict);
+        await AssertStatusAsync(depRes, HttpStatusCode.BadRequest);
 
         var delRes = await client.DeleteAsync($"/api/v1/tasks/{createdTaskId}");
-        await AssertExpectedStatusAsync(delRes, HttpStatusCode.OK, HttpStatusCode.NoContent);
+        await AssertStatusAsync(delRes, HttpStatusCode.OK);
+
+        var afterDeleteListRes = await client.GetAsync($"/api/v1/projects/{factory.SeededProjectId}/tasks");
+        await AssertStatusAsync(afterDeleteListRes, HttpStatusCode.OK);
+        var afterDeleteListBody = await afterDeleteListRes.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(createdTaskId.ToString(), afterDeleteListBody, StringComparison.OrdinalIgnoreCase);
     }
 }
+
