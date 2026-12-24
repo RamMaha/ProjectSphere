@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "projectsphere.contracts": {
+        "type": "Project"
+      },
+      "projectsphere.domain": {
+        "type": "Project"
+      }
+    }
+  }
+}

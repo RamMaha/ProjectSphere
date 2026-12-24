@@ -22,7 +22,10 @@ jobs:
         with:
           dotnet-version: '10.0.x'
           cache: true
-          cache-dependency-path: BackEnd/**/packages.lock.json
+          cache-dependency-path: |
+            BackEnd/**/*.csproj
+            BackEnd/**/*.sln
+
 
       - name: Restore dependencies
         run: dotnet restore
