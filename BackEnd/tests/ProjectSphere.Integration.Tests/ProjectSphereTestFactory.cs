@@ -11,6 +11,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ProjectSphere.Application.Projects;
+using ProjectSphere.Application.Tenancy;
 using ProjectSphere.Contracts.Projects;
 using ProjectSphere.Domain.Catalog;
 using ProjectSphere.Domain.Tenant;
@@ -81,6 +82,10 @@ internal sealed class ProjectSphereTestFactory : WebApplicationFactory<Program>
                 SeededProjectId, UserAId, SeededProjectRowVersionBase64);
             services.RemoveAll<ITenantProjectCommands>();
             services.AddSingleton<ITenantProjectCommands>(projectCommands);
+
+            services.RemoveAll<ITenantDatabaseProvisioner>();
+            services.AddSingleton<ITenantDatabaseProvisioner, FakeTenantDatabaseProvisioner>();
+
 
             services.AddAuthentication(options =>
                 {
@@ -347,5 +352,15 @@ internal sealed class ProjectSphereTestFactory : WebApplicationFactory<Program>
             var principal = new ClaimsPrincipal(identity);
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, SchemeName)));
         }
+    }
+
+    private sealed class FakeTenantDatabaseProvisioner : ITenantDatabaseProvisioner
+    {
+        public Task ProvisionAsync(
+            Guid tenantId,
+            Guid provisioningOperationId,
+            string correlationId,
+            CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 }
