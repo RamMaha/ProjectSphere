@@ -13,6 +13,7 @@ using Microsoft.Extensions.Options;
 using ProjectSphere.Application.Projects;
 using ProjectSphere.Contracts.Projects;
 using ProjectSphere.Domain.Catalog;
+using ProjectSphere.Domain.Tenant;
 using ProjectSphere.Infrastructure.Persistence.Catalog;
 using ProjectSphere.Infrastructure.Persistence.Tenant;
 
@@ -23,6 +24,8 @@ internal sealed class ProjectSphereTestFactory : WebApplicationFactory<Program>
     internal const string TestIssuer = "https://tests.projectsphere.local";
 
     private readonly string _catalogDbName = $"CatalogTest_{Guid.NewGuid():N}";
+    private readonly HashSet<Guid> _seededTenants = [];
+    private readonly object _seedLock = new();
 
     public Guid PlanId { get; } = Guid.NewGuid();
     public Guid UserAId { get; } = Guid.NewGuid();
@@ -30,6 +33,8 @@ internal sealed class ProjectSphereTestFactory : WebApplicationFactory<Program>
     public Guid TenantAId { get; } = Guid.NewGuid();
     public Guid TenantBId { get; } = Guid.NewGuid();
     public Guid SeededProjectId { get; } = Guid.NewGuid();
+    public Guid SeededTaskId { get; } = Guid.NewGuid();
+    public Guid SeededTaskStatusId { get; } = Guid.NewGuid();
     public string SeededProjectRowVersionBase64 { get; } = Convert.ToBase64String(BitConverter.GetBytes(1L));
     public RecordingTenantDbContextFactory TenantDbFactory { get; } = new();
 
@@ -92,7 +97,63 @@ internal sealed class ProjectSphereTestFactory : WebApplicationFactory<Program>
         using var scope = host.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PlatformCatalogDbContext>();
         SeedCatalog(db);
+        SeedTenantData(TenantAId, recordRequest: false);
         return host;
+    }
+
+    internal void SeedTenantData(Guid tenantId, bool recordRequest = true)
+    {
+        lock (_seedLock)
+        {
+            if (!_seededTenants.Add(tenantId))
+                return;
+
+            using var db = TenantDbFactory.CreateInternal(tenantId, recordRequest);
+            db.Database.EnsureCreated();
+
+            if (!db.TaskStatuses.Any(s => s.Id == SeededTaskStatusId))
+            {
+                db.TaskStatuses.Add(new TaskStatusColumn
+                {
+                    Id = SeededTaskStatusId,
+                    Name = "Todo"
+                });
+            }
+
+            if (!db.Projects.Any(p => p.Id == SeededProjectId))
+            {
+                db.Projects.Add(new Project
+                {
+                    Id = SeededProjectId,
+                    Code = "PRJ-01",
+                    Name = "Initial Project",
+                    ManagerExternalUserId = UserAId,
+                    StartDate = new DateOnly(2026, 1, 10),
+                    EndDate = new DateOnly(2026, 6, 30),
+                    Priority = 2,
+                    RowVersion = BitConverter.GetBytes(1L)
+                });
+            }
+
+            if (!db.Tasks.Any(t => t.Id == SeededTaskId))
+            {
+                db.Tasks.Add(new TaskItem
+                {
+                    Id = SeededTaskId,
+                    ProjectId = SeededProjectId,
+                    StatusId = SeededTaskStatusId,
+                    Title = "Seeded Task",
+                    Description = "Seeded task for timesheet integration tests",
+                    AssigneeExternalUserId = UserAId,
+                    Priority = 1,
+                    EstimatedHours = 8m,
+                    RowVersion = BitConverter.GetBytes(1L)
+                });
+            }
+
+            if (db.ChangeTracker.HasChanges())
+                db.SaveChanges();
+        }
     }
 
     private void SeedCatalog(PlatformCatalogDbContext db)
@@ -134,13 +195,18 @@ internal sealed class ProjectSphereTestFactory : WebApplicationFactory<Program>
     {
         public List<Guid> RequestedTenantIds { get; } = [];
 
-        public Task<TenantDbContext> CreateForTenantAsync(Guid tenantId, CancellationToken cancellationToken = default)
+        public Task<TenantDbContext> CreateForTenantAsync(Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(CreateInternal(tenantId, recordRequest: true));
+
+        internal TenantDbContext CreateInternal(Guid tenantId, bool recordRequest)
         {
-            RequestedTenantIds.Add(tenantId);
+            if (recordRequest)
+                RequestedTenantIds.Add(tenantId);
+
             var options = new DbContextOptionsBuilder<TenantDbContext>()
                 .UseInMemoryDatabase($"Tenant_{tenantId:N}")
                 .Options;
-            return Task.FromResult(new TenantDbContext(options));
+            return new TenantDbContext(options);
         }
     }
 
@@ -272,3 +338,4 @@ internal sealed class ProjectSphereTestFactory : WebApplicationFactory<Program>
         }
     }
 }
+

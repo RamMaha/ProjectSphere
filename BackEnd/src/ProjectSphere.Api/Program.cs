@@ -194,7 +194,7 @@ if (app.Environment.IsDevelopment())
                 expires: DateTime.UtcNow.AddHours(8),
                 signingCredentials: creds);
 
-            return Results.Ok(new { accessToken = new JwtSecurityTokenHandler().WriteToken(token) });
+            return WriteJsonBytes(new { accessToken = new JwtSecurityTokenHandler().WriteToken(token) });
         })
         .WithTags("Dev Auth");
     }
@@ -226,6 +226,18 @@ static IResult WriteJsonBytes<T>(T value, int statusCode = StatusCodes.Status200
     return new RawBytesResult(payload, statusCode, contentType);
 }
 
+static IResult WriteCreatedJsonBytes<T>(T value, HttpContext httpContext, string location)
+{
+    httpContext.Response.Headers.Location = location;
+    return WriteJsonBytes(value, statusCode: StatusCodes.Status201Created);
+}
+
+static IResult WriteAcceptedJsonBytes<T>(T value, HttpContext httpContext, string location)
+{
+    httpContext.Response.Headers.Location = location;
+    return WriteJsonBytes(value, statusCode: StatusCodes.Status202Accepted);
+}
+
 static IResult WriteProblemBytes(string? title, string? detail, int statusCode, string traceId) =>
     WriteJsonBytes(
         new
@@ -249,7 +261,7 @@ static void MapIdentityEndpoints(RouteGroupBuilder apiV1)
         CancellationToken cancellationToken) =>
     {
         var user = await query.ExecuteAsync(cancellationToken);
-        return user is null ? Results.NotFound() : Results.Ok(user);
+        return user is null ? Results.NotFound() : WriteJsonBytes(user);
     });
 
     identity.MapGet("/my-tenants", async (
@@ -257,7 +269,7 @@ static void MapIdentityEndpoints(RouteGroupBuilder apiV1)
         CancellationToken cancellationToken) =>
     {
         var tenants = await query.ExecuteAsync(cancellationToken);
-        return tenants is null ? Results.NotFound() : Results.Ok(tenants);
+        return tenants is null ? Results.NotFound() : WriteJsonBytes(tenants);
     });
 }
 
@@ -276,8 +288,7 @@ static void MapProjectEndpoints(RouteGroupBuilder apiV1)
         if (!result.Success)
             return WriteProblemBytes(result.ErrorCode, result.ErrorMessage, result.StatusCode, httpContext.TraceIdentifier);
 
-        httpContext.Response.Headers.Location = $"/api/v1/projects/{result.Data!.Id}";
-        return WriteJsonBytes(result.Data, statusCode: StatusCodes.Status201Created);
+        return WriteCreatedJsonBytes(result.Data, httpContext, $"/api/v1/projects/{result.Data!.Id}");
     });
 
     projects.MapPatch("/{id:guid}", async (
@@ -316,8 +327,8 @@ static void MapTaskEndpoints(RouteGroupBuilder apiV1)
     {
         var res = await query.ExecuteAsync(projectId, cancellationToken);
         return res.Success
-            ? Results.Ok(res.Data)
-            : Results.Problem(title: res.ErrorCode, detail: res.ErrorMessage, statusCode: res.StatusCode);
+            ? WriteJsonBytes(res.Data)
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, string.Empty);
     });
 
     tasks.MapPost("/projects/{projectId:guid}/tasks", async (
@@ -329,8 +340,8 @@ static void MapTaskEndpoints(RouteGroupBuilder apiV1)
     {
         var res = await command.ExecuteAsync(projectId, request, httpContext.TraceIdentifier, cancellationToken);
         return res.Success
-            ? Results.Created($"/api/v1/tasks/{res.Data!.Id}", res.Data)
-            : Results.Problem(title: res.ErrorCode, detail: res.ErrorMessage, statusCode: res.StatusCode);
+            ? WriteCreatedJsonBytes(res.Data, httpContext, $"/api/v1/tasks/{res.Data!.Id}")
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
     });
 
     tasks.MapPatch("/tasks/{id:guid}", async (
@@ -342,8 +353,8 @@ static void MapTaskEndpoints(RouteGroupBuilder apiV1)
     {
         var res = await command.ExecuteAsync(id, request, httpContext.TraceIdentifier, cancellationToken);
         return res.Success
-            ? Results.Ok(res.Data)
-            : Results.Problem(title: res.ErrorCode, detail: res.ErrorMessage, statusCode: res.StatusCode);
+            ? WriteJsonBytes(res.Data)
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
     });
 
     tasks.MapDelete("/tasks/{id:guid}", async (
@@ -354,8 +365,8 @@ static void MapTaskEndpoints(RouteGroupBuilder apiV1)
     {
         var res = await command.ExecuteAsync(id, httpContext.TraceIdentifier, cancellationToken);
         return res.Success
-            ? Results.Ok(new { deleted = true })
-            : Results.Problem(title: res.ErrorCode, detail: res.ErrorMessage, statusCode: res.StatusCode);
+            ? WriteJsonBytes(new { deleted = true })
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
     });
 
     tasks.MapPost("/tasks/dependencies", async (
@@ -366,8 +377,8 @@ static void MapTaskEndpoints(RouteGroupBuilder apiV1)
     {
         var res = await command.ExecuteAsync(request, httpContext.TraceIdentifier, cancellationToken);
         return res.Success
-            ? Results.Created($"/api/v1/tasks/{res.Data!.SuccessorId}", res.Data)
-            : Results.Problem(title: res.ErrorCode, detail: res.ErrorMessage, statusCode: res.StatusCode);
+            ? WriteCreatedJsonBytes(res.Data, httpContext, $"/api/v1/tasks/{res.Data!.SuccessorId}")
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
     });
 }
 
@@ -384,8 +395,8 @@ static void MapTimeEndpoints(RouteGroupBuilder apiV1)
     {
         var res = await command.ExecuteAsync(request, httpContext.TraceIdentifier, cancellationToken);
         return res.Success
-            ? Results.Created($"/api/v1/timesheets/{res.Data!.Id}", res.Data)
-            : Results.Problem(title: res.ErrorCode, detail: res.ErrorMessage, statusCode: res.StatusCode);
+            ? WriteCreatedJsonBytes(res.Data, httpContext, $"/api/v1/timesheets/{res.Data!.Id}")
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
     });
 
     time.MapGet("/timesheets", async (
@@ -395,7 +406,7 @@ static void MapTimeEndpoints(RouteGroupBuilder apiV1)
     {
         if (!tenantContext.IsResolved || tenantContext.Current is null) return Results.Forbid();
         var rows = await repo.ListMyTimesheetsAsync(tenantContext.Current.TenantId, tenantContext.Current.UserId, cancellationToken);
-        return Results.Ok(rows);
+        return WriteJsonBytes(rows);
     });
 
     time.MapPost("/timesheets/{id:guid}/submit", async (
@@ -406,8 +417,8 @@ static void MapTimeEndpoints(RouteGroupBuilder apiV1)
     {
         var res = await command.ExecuteAsync(id, httpContext.TraceIdentifier, cancellationToken);
         return res.Success
-            ? Results.Ok(res.Data)
-            : Results.Problem(title: res.ErrorCode, detail: res.ErrorMessage, statusCode: res.StatusCode);
+            ? WriteJsonBytes(res.Data)
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
     });
 
     time.MapPost("/timesheets/{id:guid}/review", async (
@@ -419,8 +430,8 @@ static void MapTimeEndpoints(RouteGroupBuilder apiV1)
     {
         var res = await command.ExecuteAsync(id, request, httpContext.TraceIdentifier, cancellationToken);
         return res.Success
-            ? Results.Ok(res.Data)
-            : Results.Problem(title: res.ErrorCode, detail: res.ErrorMessage, statusCode: res.StatusCode);
+            ? WriteJsonBytes(res.Data)
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
     });
 }
 
@@ -434,8 +445,8 @@ static void MapTenantAndIamEndpoints(RouteGroupBuilder apiV1)
     {
         var res = await command.ExecuteAsync(request, httpContext.TraceIdentifier, cancellationToken);
         return res.Success
-            ? Results.Ok(res.Data)
-            : Results.Problem(title: res.ErrorCode, detail: res.ErrorMessage, statusCode: res.StatusCode);
+            ? WriteJsonBytes(res.Data)
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
     })
     .WithTags("IAM");
 
@@ -455,15 +466,12 @@ static void MapTenantAndIamEndpoints(RouteGroupBuilder apiV1)
 
         if (!result.Success)
         {
-            return Results.Problem(
-                title: result.ErrorCode,
-                detail: result.ErrorMessage,
-                statusCode: result.StatusCode);
+            return WriteProblemBytes(result.ErrorCode, result.ErrorMessage, result.StatusCode, correlationId);
         }
 
         return result.IsReplayed
-            ? Results.Ok(result.Data)
-            : Results.Accepted($"/api/v1/tenants/{result.Data!.TenantId}/status", result.Data);
+            ? WriteJsonBytes(result.Data)
+            : WriteAcceptedJsonBytes(result.Data, httpRequest.HttpContext, $"/api/v1/tenants/{result.Data!.TenantId}/status");
     });
 
     tenantsGroup.MapGet("/{id:guid}/status", async (
@@ -472,7 +480,7 @@ static void MapTenantAndIamEndpoints(RouteGroupBuilder apiV1)
         CancellationToken cancellationToken) =>
     {
         var status = await query.ExecuteAsync(id, cancellationToken);
-        return status is null ? Results.NotFound() : Results.Ok(status);
+        return status is null ? Results.NotFound() : WriteJsonBytes(status);
     });
 
     tenantsGroup.MapPost("/{id:guid}/provision", async (
@@ -503,7 +511,8 @@ static void MapTenantAndIamEndpoints(RouteGroupBuilder apiV1)
             return Results.NotFound();
 
         await provisioner.ProvisionAsync(tenant.Id, latestOp.Id, httpContext.TraceIdentifier, cancellationToken);
-        return Results.Accepted($"/api/v1/tenants/{tenant.Id}/status");
+        httpContext.Response.Headers.Location = $"/api/v1/tenants/{tenant.Id}/status";
+        return new RawBytesResult([], StatusCodes.Status202Accepted, "application/json");
     });
 
     tenantsGroup.MapPost("/{id:guid}/invitations", async (
@@ -515,8 +524,8 @@ static void MapTenantAndIamEndpoints(RouteGroupBuilder apiV1)
     {
         var res = await command.ExecuteAsync(id, request, httpContext.TraceIdentifier, cancellationToken);
         return res.Success
-            ? Results.Created($"/api/v1/tenants/{id}/invitations/{res.Data!.InvitationId}", res.Data)
-            : Results.Problem(title: res.ErrorCode, detail: res.ErrorMessage, statusCode: res.StatusCode);
+            ? WriteCreatedJsonBytes(res.Data, httpContext, $"/api/v1/tenants/{id}/invitations/{res.Data!.InvitationId}")
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
     })
     .WithTags("IAM");
 
@@ -532,7 +541,7 @@ static void MapTenantAndIamEndpoints(RouteGroupBuilder apiV1)
         var user = await identityQueries.FindActiveUserByExternalIdentityAsync(currentIdentity.Issuer, currentIdentity.Subject, cancellationToken);
         if (user is null) return Results.Forbid();
         if (!await repo.IsActiveTenantAdminOrOwnerAsync(id, user.UserId, cancellationToken)) return Results.Forbid();
-        return Results.Ok(await repo.ListMembersAsync(id, cancellationToken));
+        return WriteJsonBytes(await repo.ListMembersAsync(id, cancellationToken));
     })
     .WithTags("IAM");
 
@@ -546,8 +555,8 @@ static void MapTenantAndIamEndpoints(RouteGroupBuilder apiV1)
     {
         var res = await command.ExecuteAsync(id, userId, request, httpContext.TraceIdentifier, cancellationToken);
         return res.Success
-            ? Results.Ok(res.Data)
-            : Results.Problem(title: res.ErrorCode, detail: res.ErrorMessage, statusCode: res.StatusCode);
+            ? WriteJsonBytes(res.Data)
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
     })
     .WithTags("IAM");
 }
@@ -559,13 +568,12 @@ static void MapPlatformEndpoints(RouteGroupBuilder apiV1)
         .WithTags("Platform Operations");
 
     platformGroup.MapGet("/tenants", async (
-    IPlatformOperationsRepository repository,
-    CancellationToken cancellationToken) =>
-{
-    var tenants = await repository.ListTenantsDiagnosticsAsync(cancellationToken);
-    var payload = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(tenants);
-    return Results.Bytes(payload, contentType: "application/json");
-});
+        IPlatformOperationsRepository repository,
+        CancellationToken cancellationToken) =>
+    {
+        var tenants = await repository.ListTenantsDiagnosticsAsync(cancellationToken);
+        return WriteJsonBytes(tenants, statusCode: StatusCodes.Status200OK);
+    });
 
     platformGroup.MapGet("/tenants/{id:guid}/diagnostics", async (
         Guid id,
@@ -573,7 +581,7 @@ static void MapPlatformEndpoints(RouteGroupBuilder apiV1)
         CancellationToken cancellationToken) =>
     {
         var diag = await query.ExecuteAsync(id, cancellationToken);
-        return diag is null ? Results.NotFound() : Results.Ok(diag);
+        return diag is null ? Results.NotFound() : WriteJsonBytes(diag);
     });
 
     platformGroup.MapPost("/tenants/{id:guid}/lifecycle", async (
@@ -594,8 +602,8 @@ static void MapPlatformEndpoints(RouteGroupBuilder apiV1)
 
         var res = await command.ExecuteAsync(id, actor.UserId, request, httpContext.TraceIdentifier, cancellationToken);
         return res.Success
-            ? Results.Ok(res.Data)
-            : Results.Problem(title: res.ErrorCode, detail: res.ErrorMessage, statusCode: res.StatusCode);
+            ? WriteJsonBytes(res.Data)
+            : WriteProblemBytes(res.ErrorCode, res.ErrorMessage, res.StatusCode, httpContext.TraceIdentifier);
     });
 }
 
@@ -605,8 +613,11 @@ file sealed class RawBytesResult(byte[] payload, int statusCode, string contentT
     {
         httpContext.Response.StatusCode = statusCode;
         httpContext.Response.ContentType = contentType;
-        httpContext.Response.ContentLength = payload.Length;
-        return httpContext.Response.Body.WriteAsync(payload, httpContext.RequestAborted).AsTask();
+        if (payload.Length > 0)
+            httpContext.Response.ContentLength = payload.Length;
+        return payload.Length == 0
+            ? Task.CompletedTask
+            : httpContext.Response.Body.WriteAsync(payload, httpContext.RequestAborted).AsTask();
     }
 }
 

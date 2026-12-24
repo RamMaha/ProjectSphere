@@ -51,14 +51,17 @@ public sealed class CatalogIdentityQueries(PlatformCatalogDbContext dbContext)
 
         var tenantIds = rows.Select(r => r.Id).Distinct().ToList();
 
-        var rolesByTenant = await dbContext.TenantRoleGrants
-            .AsNoTracking()
-            .Where(g => g.UserId == userId && tenantIds.Contains(g.TenantId))
-            .GroupBy(g => g.TenantId)
-            .ToDictionaryAsync(
-                g => g.Key,
-                g => (IReadOnlyList<string>)g.Select(x => x.RoleCode).Distinct().OrderBy(x => x).ToList(),
-                cancellationToken);
+    var grants = await dbContext.TenantRoleGrants
+    .Where(t => t.UserId == userId && tenantIds.Contains(t.TenantId))
+    .Select(t => new { t.TenantId, t.RoleCode })
+    .ToListAsync(cancellationToken);
+
+var rolesByTenant = grants
+    .GroupBy(g => g.TenantId)
+    .ToDictionary(
+        g => g.Key,
+        g => (IReadOnlyList<string>)g.Select(x => x.RoleCode).Distinct().ToList());
+
 
         return rows
             .OrderBy(r => r.Name)
