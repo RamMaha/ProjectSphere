@@ -1,0 +1,42 @@
+name: .NET CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: BackEnd
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+          cache: true
+          cache-dependency-path: BackEnd/**/packages.lock.json
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Build solution (no restore)
+        run: dotnet build --no-restore --configuration Release
+
+      - name: Run test suite (no restore)
+        run: dotnet test --no-restore --configuration Release --verbosity normal --logger "trx;LogFileName=test-results.trx"
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-test-results
+          path: BackEnd/**/TestResults/*.trx
+          if-no-files-found: ignore
