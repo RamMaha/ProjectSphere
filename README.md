@@ -4,6 +4,6 @@ Brief overview of the project.
 
 ## Structure
 - docs/ — documentation and notes
-- rontend/ — client-side / UI code
-- ackend/src/ — application source code
-- ackend/tests/ — unit and integration tests
+- Frontend/ — client-side / UI code
+- Backend/src/ — application source code
+- Backend/tests/ — unit and integration tests
